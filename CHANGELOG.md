@@ -1,0 +1,35 @@
+# Changelog
+
+## 1.5.0
+- DHCP moved from DIP 1 to **DIP 4**, so the address stays on DIP 1-3 and
+  addresses 0-7 keep the same switch positions as the stock firmware. Reflashing
+  a module in place no longer means touching the switches.
+- DIP switches are now read while running: a switch held in a new position for
+  1.5 s reboots the module, which is how the change takes effect and gives the
+  hardware the reset button it lacks. Announced as `reboot dip=<n>`.
+
+## 1.4.0
+- DIP 1 selects DHCP; DIP 2-4 are the board address (0-7).
+  *(Superseded by 1.5.0, which moves the selector to DIP 4.)*
+- DHCP is bounded at 5 s and falls back to the static address rather than
+  blocking; the lease is renewed once a second.
+- The boot message reports the address actually in use: `ip=` and `net=`.
+
+## 1.3.0
+- Relay states reported as a `relays` bitmap, so a controller (or Home Assistant)
+  can show what the hardware actually did instead of assuming its command worked.
+
+## 1.2.0
+- Optional collector address compiled in, so telemetry works on a fresh module
+  with no manual step.
+- Uptime counted in seconds rather than derived from `millis()`, which wraps
+  every 49.7 days and would otherwise read as a phantom reboot.
+
+## 1.1.0
+- `mirror <ip>` / `mirror off` command, remembered in EEPROM.
+- `stats` telemetry every 60 s; `boot` message carrying the reset cause.
+
+## 1.0.0
+- First release: debounce integrator, non-blocking main loop, duplicated event
+  packets, periodic full-state refresh, evidence-driven Ethernet recovery,
+  8 s watchdog, no dynamic allocation.

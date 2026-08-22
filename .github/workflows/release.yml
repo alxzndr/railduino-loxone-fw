@@ -1,0 +1,125 @@
+name: Release
+
+# Tag a release and this publishes a flashable .hex:
+#     git tag v1.5.0 && git push origin v1.5.0
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build (must already exist)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Resolve version
+        id: version
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      # A binary whose reported version doesn't match its tag is worse than no
+      # binary: it makes every future bug report ambiguous.
+      - name: Check the tag matches FW_VERSION
+        run: |
+          FW=$(sed -n 's/^#define FW_VERSION "\(.*\)"/\1/p' \
+               firmware/railduino_switch_fw/config.h)
+          echo "config.h says $FW, tag says ${{ steps.version.outputs.version }}"
+          if [ "$FW" != "${{ steps.version.outputs.version }}" ]; then
+            echo "::error::FW_VERSION ($FW) does not match the tag (${{ steps.version.outputs.version }})"
+            exit 1
+          fi
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Install core and libraries
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr
+          arduino-cli lib install Ethernet
+
+      # Deliberately built from the UNMODIFIED default config, so the artifact
+      # is reproducible and its behaviour is exactly what the README documents.
+      - name: Compile
+        run: |
+          arduino-cli compile \
+            --fqbn arduino:avr:mega \
+            --output-dir build \
+            firmware/railduino_switch_fw
+
+      - name: Name and checksum the artifacts
+        id: artifact
+        run: |
+          V="${{ steps.version.outputs.version }}"
+          NAME="railduino-switch-fw-$V-mega2560.hex"
+          # The plain sketch, uploaded over USB through the existing bootloader:
+          # this is what almost everyone wants.
+          mv build/railduino_switch_fw.ino.hex "$NAME"
+          # Sketch plus bootloader, for writing with an ISP programmer - the
+          # recovery path for a board whose bootloader is gone.
+          ISP="railduino-switch-fw-$V-mega2560-with-bootloader.hex"
+          mv build/railduino_switch_fw.ino.with_bootloader.hex "$ISP"
+          sha256sum "$NAME" "$ISP" > SHA256SUMS
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "isp=$ISP" >> "$GITHUB_OUTPUT"
+          cat SHA256SUMS
+
+      - name: Build release notes
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          {
+            echo "## Flashing"
+            echo
+            echo '```sh'
+            echo "avrdude -p m2560 -c wiring -P /dev/ttyUSB0 -b 115200 -D \\"
+            echo "        -U flash:w:${{ steps.artifact.outputs.name }}:i"
+            echo '```'
+            echo
+            echo "Back up your existing firmware first — see the README."
+            echo
+            echo "\`${{ steps.artifact.outputs.isp }}\` is the same firmware with the"
+            echo "bootloader included, for writing with an ISP programmer. You only need"
+            echo "that one if the board's bootloader is missing or damaged."
+            echo
+            echo "### Does this binary work on my network?"
+            echo
+            echo "It is built from the **unmodified default config**:"
+            echo
+            echo "- **DIP 4 ON (DHCP)** — works on any network as-is. This is the"
+            echo "  one to use if you just want to try it."
+            echo "- **DIP 4 OFF (static)** — the module takes"
+            echo "  \`192.168.1.(100 + address)\` with gateway \`192.168.1.1\`."
+            echo "  If that isn't your subnet, edit \`config.h\` and build it"
+            echo "  yourself; it is one \`arduino-cli compile\` away."
+            echo
+            echo "DIP 1–3 set the address, exactly as on the stock firmware."
+            echo
+            echo "## Changes"
+            echo
+            awk -v v="$VERSION" '
+              $0 ~ "^## " v "$" {found=1; next}
+              found && /^## / {exit}
+              found {print}
+            ' CHANGELOG.md
+          } > RELEASE_NOTES.md
+          cat RELEASE_NOTES.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ steps.version.outputs.tag }}
+          body_path: RELEASE_NOTES.md
+          files: |
+            ${{ steps.artifact.outputs.name }}
+            ${{ steps.artifact.outputs.isp }}
+            SHA256SUMS

@@ -1,0 +1,136 @@
+# Railduino fleet — availability tracking and alerts
+#
+# The Railduino modules themselves arrive in Home Assistant over MQTT discovery,
+# published by the railduino_collector add-on: 24 binary sensors, 12 relay
+# switches and diagnostic sensors per device, no YAML needed. This package adds
+# only the things discovery can't express — fleet-level health and alerting.
+#
+# BEFORE DEPLOYING: replace notify.YOUR_NOTIFY_SERVICE below with your own
+# notification service (Developer Tools -> Actions lists them; a phone running
+# the HA companion app is usually notify.mobile_app_<device>).
+#
+# Deploy: copy to /config/packages/railduino.yaml. This requires
+# `homeassistant: packages: !include_dir_named packages` in configuration.yaml,
+# and a full Home Assistant restart - packages are only read at startup.
+
+mqtt:
+  binary_sensor:
+    # The collector's own liveness, via its MQTT last will. If this goes off,
+    # the modules may be perfectly fine but nothing is watching them.
+    - name: "Railduino collector"
+      unique_id: railduino_collector_status
+      state_topic: "railduino/collector/status"
+      payload_on: "online"
+      payload_off: "offline"
+      device_class: connectivity
+      entity_category: diagnostic
+
+template:
+  - sensor:
+      # Counts modules whose entities have gone unavailable. Scanning the entity
+      # list rather than a hard-coded device list means a newly flashed module is
+      # covered the moment it appears, and one that doesn't exist yet is not
+      # reported as missing.
+      - name: "Railduino modules offline"
+        unique_id: railduino_modules_offline
+        icon: mdi:lan-disconnect
+        state: >-
+          {{ states.sensor
+             | selectattr('entity_id', 'search', '^sensor\.railduino_.*_uptime$')
+             | selectattr('state', 'in', ['unavailable', 'unknown'])
+             | list | count }}
+        attributes:
+          modules: >-
+            {{ states.sensor
+               | selectattr('entity_id', 'search', '^sensor\.railduino_.*_uptime$')
+               | selectattr('state', 'in', ['unavailable', 'unknown'])
+               | map(attribute='name')
+               | map('replace', ' Uptime', '')
+               | list | join(', ') }}
+
+      - name: "Railduino modules online"
+        unique_id: railduino_modules_online
+        icon: mdi:lan-connect
+        state: >-
+          {{ states.sensor
+             | selectattr('entity_id', 'search', '^sensor\.railduino_.*_uptime$')
+             | rejectattr('state', 'in', ['unavailable', 'unknown'])
+             | list | count }}
+
+automation:
+  # -- a module stopped responding ------------------------------------------
+  # The 2-minute grace period is what makes this survive a Home Assistant
+  # restart without crying wolf; a genuinely dead module stays dead.
+  - id: railduino_module_offline
+    alias: "Railduino - module offline"
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.railduino_modules_offline
+        above: 0
+        for: "00:02:00"
+    actions:
+      - action: notify.YOUR_NOTIFY_SERVICE
+        data:
+          title: "Railduino offline"
+          message: >-
+            {{ state_attr('sensor.railduino_modules_offline', 'modules') }}
+            reageert niet meer — de schakelaars op die module werken niet.
+          data:
+            push:
+              interruption-level: time-sensitive
+
+  - id: railduino_module_recovered
+    alias: "Railduino - module hersteld"
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.railduino_modules_offline
+        below: 1
+        for: "00:01:00"
+    conditions:
+      # Only report recovery if we actually reported a failure.
+      - condition: template
+        value_template: >-
+          {{ state_attr('automation.railduino_module_offline', 'last_triggered') is not none }}
+    actions:
+      - action: notify.YOUR_NOTIFY_SERVICE
+        data:
+          title: "Railduino hersteld"
+          message: "Alle Railduino-modules zijn weer online."
+
+  # -- the firmware hung and the watchdog rescued it -------------------------
+  # Fires on the non-retained event topic, so an HA restart doesn't replay it.
+  - id: railduino_watchdog_reboot
+    alias: "Railduino - watchdog reboot"
+    mode: parallel
+    triggers:
+      - trigger: mqtt
+        topic: "railduino/+/event/boot"
+    conditions:
+      - condition: template
+        value_template: "{{ 'W' in trigger.payload_json.cause }}"
+    actions:
+      - action: notify.YOUR_NOTIFY_SERVICE
+        data:
+          title: "Railduino watchdog reboot"
+          message: >-
+            {{ trigger.payload_json.device }} is vastgelopen en door de watchdog
+            herstart (firmware {{ trigger.payload_json.version }}).
+
+  # -- the collector died, so nothing is watching the modules ---------------
+  - id: railduino_collector_offline
+    alias: "Railduino - collector offline"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.railduino_collector
+        to: "off"
+        for: "00:05:00"
+    actions:
+      - action: notify.YOUR_NOTIFY_SERVICE
+        data:
+          title: "Railduino monitoring offline"
+          message: >-
+            De railduino_collector add-on draait niet meer. De modules werken
+            mogelijk nog, maar er is geen bewaking en geen data in Grafana.

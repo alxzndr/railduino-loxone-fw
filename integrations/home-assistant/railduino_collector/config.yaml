@@ -1,0 +1,41 @@
+name: Railduino Collector
+version: "2.3.0"
+slug: railduino_collector
+description: Railduino UDP telemetry into InfluxDB, and the devices into Home Assistant over MQTT
+url: https://github.com/local/railduino_collector
+arch:
+  - amd64
+# Own entrypoint, single long-lived process - no s6 supervision tree needed.
+init: false
+startup: services
+boot: auto
+# The Railduinos unicast-mirror their packets to this host on 55555/udp.
+# The Supervisor hands over the broker address and credentials, so none are
+# stored here.
+services:
+  - mqtt:need
+# Only to confirm at startup that HA actually registered the entities this
+# add-on announces - a silent discovery failure is otherwise invisible.
+homeassistant_api: true
+ports:
+  55555/udp: 55555
+ports_description:
+  55555/udp: Railduino UDP telemetry in
+options:
+  influx_url: "http://homeassistant.local:8086"
+  influx_database: railduino
+  influx_username: railduino
+  influx_password: ""
+  listen_port: 55555
+  home_assistant: true
+  device_ip_base: "192.168.1."
+  device_command_port: 44444
+schema:
+  influx_url: str
+  influx_database: str
+  influx_username: str
+  influx_password: password
+  listen_port: int
+  home_assistant: bool
+  device_ip_base: str
+  device_command_port: int

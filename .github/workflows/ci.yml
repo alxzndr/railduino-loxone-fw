@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    name: Build firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Install core and libraries
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr
+          arduino-cli lib install Ethernet
+
+      - name: Compile
+        run: |
+          arduino-cli compile \
+            --fqbn arduino:avr:mega \
+            --output-dir build \
+            --warnings all \
+            firmware/railduino_switch_fw
+
+      # The Mega has 8 KB of SRAM and this firmware allocates all of it
+      # statically. A jump here means something started using the heap.
+      - name: Report size
+        run: |
+          arduino-cli compile --fqbn arduino:avr:mega \
+            --output-dir /tmp/size firmware/railduino_switch_fw 2>&1 | tail -3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-hex
+          path: build/*.hex
+          if-no-files-found: error
+
+  python:
+    name: Lint Python
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pipx install ruff
+      - run: ruff check --output-format=github .
+      - name: Byte-compile
+        run: python -m compileall -q integrations tools
+
+  yaml:
+    name: Check YAML
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml
+      - name: Parse every YAML file
+        run: |
+          python - <<'EOF'
+          import glob, sys, yaml
+          failed = False
+          for path in glob.glob("**/*.yaml", recursive=True) + glob.glob("**/*.yml", recursive=True):
+              try:
+                  yaml.safe_load(open(path))
+                  print(f"ok    {path}")
+              except Exception as exc:
+                  failed = True
+                  print(f"FAIL  {path}: {exc}")
+          sys.exit(1 if failed else 0)
+          EOF
+
+  shell:
+    name: Lint shell
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y shellcheck
+      - run: shellcheck --severity=warning tools/*.sh

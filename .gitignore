@@ -1,0 +1,16 @@
+# Build output
+firmware/build/
+build/
+*.hex
+!backup/*.hex
+
+# Your own flash backup lives here; keep the directory, ignore nothing else
+*.log
+__pycache__/
+*.pyc
+
+# Generated dashboard JSON
+integrations/grafana/*.json
+
+# Linter caches
+.ruff_cache/

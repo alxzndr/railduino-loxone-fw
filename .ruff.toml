@@ -1,0 +1,6 @@
+# Matches what CI runs, so `ruff check` locally means the same thing.
+line-length = 100
+
+[lint]
+select = ["E", "F", "W", "UP", "B"]
+ignore = ["E501"]   # long lines are readable here; line-length is advisory

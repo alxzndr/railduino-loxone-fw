@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Official Railduino firmware
+    url: https://github.com/PavSedl/RAILDUINO
+    about: For 1-Wire, analog inputs, PWM, RS485 or Modbus, which this firmware deliberately does not implement.
