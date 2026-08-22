@@ -255,7 +255,7 @@ def d_railduino():
         ]
         y += 12
 
-    return dashboard("railduino-monitoring", "Railduino — monitoring", p,
+    return dashboard("railduino-monitoring", "Railduino - monitoring", p,
                      ["railduino"])
 
 

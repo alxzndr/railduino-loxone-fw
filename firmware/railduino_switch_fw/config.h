@@ -2,7 +2,7 @@
 
 // ===========================================================================
 //  EDIT THIS FILE, THEN FLASH. Everything site-specific lives here.
-//  The defaults below are placeholders — the network settings certainly need
+//  The defaults below are placeholders - the network settings certainly need
 //  changing, the rest usually don't.
 // ===========================================================================
 

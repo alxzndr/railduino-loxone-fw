@@ -86,7 +86,7 @@ jobs:
             echo "        -U flash:w:${{ steps.artifact.outputs.name }}:i"
             echo '```'
             echo
-            echo "Back up your existing firmware first — see the README."
+            echo "Back up your existing firmware first - see the README."
             echo
             echo "\`${{ steps.artifact.outputs.isp }}\` is the same firmware with the"
             echo "bootloader included, for writing with an ISP programmer. You only need"
@@ -96,14 +96,14 @@ jobs:
             echo
             echo "It is built from the **unmodified default config**:"
             echo
-            echo "- **DIP 4 ON (DHCP)** — works on any network as-is. This is the"
+            echo "- **DIP 4 ON (DHCP)** - works on any network as-is. This is the"
             echo "  one to use if you just want to try it."
-            echo "- **DIP 4 OFF (static)** — the module takes"
+            echo "- **DIP 4 OFF (static)** - the module takes"
             echo "  \`192.168.1.(100 + address)\` with gateway \`192.168.1.1\`."
             echo "  If that isn't your subnet, edit \`config.h\` and build it"
             echo "  yourself; it is one \`arduino-cli compile\` away."
             echo
-            echo "DIP 1–3 set the address, exactly as on the stock firmware."
+            echo "DIP 1-3 set the address, exactly as on the stock firmware."
             echo
             echo "## Changes"
             echo

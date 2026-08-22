@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         The serial console is the fastest way to a diagnosis. Connect at 115200
-        baud and press `s` — that one line answers most of what I'd ask.
+        baud and press `s` - that one line answers most of what I'd ask.
 
         Note that opening the serial port resets the board.
   - type: input

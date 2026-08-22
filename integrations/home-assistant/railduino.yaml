@@ -1,9 +1,9 @@
-# Railduino fleet — availability tracking and alerts
+# Railduino fleet - availability tracking and alerts
 #
 # The Railduino modules themselves arrive in Home Assistant over MQTT discovery,
 # published by the railduino_collector add-on: 24 binary sensors, 12 relay
 # switches and diagnostic sensors per device, no YAML needed. This package adds
-# only the things discovery can't express — fleet-level health and alerting.
+# only the things discovery can't express - fleet-level health and alerting.
 #
 # BEFORE DEPLOYING: replace notify.YOUR_NOTIFY_SERVICE below with your own
 # notification service (Developer Tools -> Actions lists them; a phone running
@@ -75,7 +75,7 @@ automation:
           title: "Railduino offline"
           message: >-
             {{ state_attr('sensor.railduino_modules_offline', 'modules') }}
-            reageert niet meer — de schakelaars op die module werken niet.
+            reageert niet meer - de schakelaars op die module werken niet.
           data:
             push:
               interruption-level: time-sensitive
