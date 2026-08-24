@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0 (unreleased)
+- EEPROM storage moved from bytes 0-5 to 64-69. Bytes 0-63 are reserved by the
+  Ariadne network bootloader, and its byte 2 is the "image valid" flag: a module
+  running Ariadne with an application that writes there would be stranded in the
+  TFTP bootloader instead of running. Nothing else changes; the mirror setting
+  is simply re-read as unset once, then re-saved.
+
 ## 1.5.0
 - DHCP moved from DIP 1 to **DIP 4**, so the address stays on DIP 1-3 and
   addresses 0-7 keep the same switch positions as the stock firmware. Reflashing

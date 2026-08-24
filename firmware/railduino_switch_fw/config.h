@@ -7,7 +7,7 @@
 // ===========================================================================
 
 #define FW_NAME    "railduino-switch-fw"
-#define FW_VERSION "1.5.0"
+#define FW_VERSION "1.6.0"
 
 // --- Addressing ------------------------------------------------------------
 // DIP 1-3: board address 0-7 (DIP 1 = bit 0), selecting the "railN" prefix,
@@ -91,10 +91,17 @@
 #define COLLECTOR_ENABLED 0
 
 // --- EEPROM layout ---------------------------------------------------------
-#define EEPROM_MAGIC_ADDR 0
+// Deliberately starts at 64. The Ariadne network bootloader - the one realistic
+// route to over-the-air updates on this hardware - reserves bytes 0-63 for its
+// own network config, and byte 2 is its "application image is valid" flag. An
+// application storing anything at byte 2 would leave a module that had Ariadne
+// installed stuck in its TFTP bootloader forever, no longer acting as a
+// controller. Staying above 63 costs nothing (the ATmega2560 has 4 KB of
+// EEPROM) and keeps that door open.
+#define EEPROM_MAGIC_ADDR 64
 #define EEPROM_MAGIC_VALUE 0x5A
-#define EEPROM_MIRROR_EN_ADDR 1
-#define EEPROM_MIRROR_IP_ADDR 2        // 4 bytes
+#define EEPROM_MIRROR_EN_ADDR 65
+#define EEPROM_MIRROR_IP_ADDR 66       // 4 bytes
 
 // --- Serial console --------------------------------------------------------
 #define SERIAL_BAUD 115200
