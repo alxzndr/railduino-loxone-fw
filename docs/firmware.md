@@ -71,6 +71,33 @@ kicking, writes `W` into a variable in `.noinit` (which the C runtime does not
 clear, so it survives the reset), and then resets on a 15 ms timeout rather than
 waiting out a second full period, keeping recovery at about eight seconds.
 
+### The telemetry mirror can be dropped
+
+If you set a collector address, every packet is broadcast *and* unicast to it, so
+that monitoring works across subnets. Those two sends are not equally important:
+the controller listens to the broadcast, and the unicast is only telemetry.
+
+They also fail differently. A broadcast needs no address resolution and returns
+immediately. A unicast to a destination the module cannot reach blocks for the
+W5100's entire retransmission budget - its default 200 ms timeout times eight
+retries. Measured on the bench with the cable pulled, one mirror send took **1.8
+seconds**, during which the main loop scans no inputs at all. The chip still
+reports the send as successful, so the send-failure counter never notices and the
+Ethernet-recovery path never runs.
+
+The realistic trigger is not an unplugged cable, which breaks everything anyway.
+It is a gateway going down while the local network stays up: a controller on the
+same subnet is still reached by broadcast without a gateway, so switches ought to
+keep working perfectly, and instead every module stalls 1.8 s per packet trying
+to reach a collector behind a dead router.
+
+So the mirror is timed. Two consecutive sends slower than `MIRROR_SLOW_MS`
+suspend it; it is retried once every `MIRROR_RETRY_MS` and resumes by itself when
+the path comes back. Suspensions are counted in the `msus` stats field and shown
+by the serial console. With the mirror suspended and the cable still out, the
+measured gap between input packets returned to 25 ms - exactly the configured
+stagger.
+
 ### Why there is no scheduled reboot
 
 A nightly restart is the standard remedy for firmware that degrades as it runs.
@@ -129,6 +156,9 @@ Everything tunable is in `config.h`. The values that matter:
 | `COLLECTOR_IP` | - | optional monitoring host; telemetry is unicast here too |
 | `COLLECTOR_ENABLED` | 0 | set to 1 to enable the unicast copy |
 | `TX_FAIL_LIMIT` | 8 | consecutive send failures before re-initialising the W5100 |
+| `MIRROR_SLOW_MS` | 100 | a mirror send slower than this counts as stalling |
+| `MIRROR_SLOW_LIMIT` | 2 | consecutive slow sends before the mirror is suspended |
+| `MIRROR_RETRY_MS` | 60000 | how long it stays suspended before probing once |
 | `IP_OCTET1-3`, `IP_BASE_LAST_OCTET` | 192.168.1.100 | device IP = base + DIP address |
 | `GATEWAY_IP` | 192.168.1.1 | |
 | `DHCP_TIMEOUT_MS` | 5000 | must stay under the 8 s watchdog |
@@ -188,6 +218,7 @@ live device.
 
 | | |
 |---|---|
+| **1.8.0** | the unicast telemetry mirror is timed and suspended if it starts stalling the main loop, so a collector that has become unreachable can no longer cost switch latency |
 | **1.7.0** | reset cause actually works: the bootloader clears `MCUSR`, so every reboot had been reporting `?` and the watchdog alert could never fire; the reason is now carried across the reset in `.noinit` SRAM. Runtime DIP polling removed - the board has a reset button, so a switch change only needed a manual restart, and a module can no longer restart itself because something brushed a switch |
 | **1.6.0** | EEPROM moved above byte 63, the range the Ariadne network bootloader reserves; keeps a future over-the-air option open at no cost |
 | **1.5.0** | DHCP moved to DIP 4 so addresses 0-7 keep the stock switch positions; DIP switches read at runtime, and a held change reboots the module |

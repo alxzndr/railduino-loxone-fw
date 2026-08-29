@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.8.0
+- **An unreachable collector could stall the main loop.** Every packet is
+  broadcast and, if a collector address is set, also unicast to it. A unicast to
+  an address the module cannot reach blocks for the W5100's whole retransmission
+  budget - 200 ms times eight retries, measured at 1.8 s on the bench - and still
+  reports success, so send-failure counting never noticed and Ethernet recovery
+  never ran. No inputs are scanned during that. The trigger that matters is not
+  an unplugged cable but a gateway failing while the local network stays up: the
+  controller is still reachable by broadcast, yet every module would stall
+  1.8 s per packet reaching for a collector behind a dead router.
+  The mirror is now timed and suspended after two slow sends, retried once a
+  minute, and resumes on its own. Verified on hardware: the gap between input
+  packets went from 1822 ms back to the configured 25 ms.
+- `stats` gained an `msus` field counting mirror suspensions.
+
 ## Unreleased
 - `tools/flash.sh` finds the module whatever its USB chip is. It looked only for
   `/dev/cu.usbserial-*`, so a board using an ATmega16U2 (which enumerates as

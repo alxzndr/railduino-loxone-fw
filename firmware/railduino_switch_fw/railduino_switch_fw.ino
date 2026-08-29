@@ -71,6 +71,9 @@ static bool ethUp = false;
 
 static IPAddress mirrorIp;              // optional unicast copy of every packet
 static bool mirrorEnabled = false;
+static bool mirrorSuspended = false;    // dropped because it was stalling the loop
+static unsigned long mirrorSuspendedMs = 0;
+static uint8_t mirrorSlowCount = 0;
 
 static bool verbose = true;
 
@@ -108,6 +111,7 @@ static unsigned long statEvents = 0;
 static unsigned long statRxCommands = 0;
 static unsigned long statRxIgnored = 0;
 static unsigned long statEthResets = 0;
+static unsigned long statMirrorSuspends = 0;
 static uint8_t consecutiveTxFail = 0;
 
 void (*resetFunc)(void) = 0;            // jump to 0 = clean restart without WDT tricks
@@ -152,6 +156,8 @@ static void setMirror(const char *ipText) {
     if (ip.fromString(ipText)) {
         mirrorIp = ip;
         mirrorEnabled = true;
+        mirrorSuspended = false;
+        mirrorSlowCount = 0;
         saveMirror();
         Serial.print(F("mirror -> "));
         Serial.println(mirrorIp);
@@ -239,10 +245,28 @@ static void sendRaw(const char *msg, uint8_t len) {
             reinitEthernet(F("tx failures"));
         }
     }
-    if (mirrorEnabled && ethUp) {
-        udpSend.beginPacket(mirrorIp, UDP_TARGET_PORT);
-        udpSend.write((const uint8_t *)msg, len);
-        udpSend.endPacket();
+    // The mirror is telemetry and is allowed to fail; the broadcast above is not.
+    // See MIRROR_SLOW_MS in config.h for why this is timed.
+    if (!mirrorEnabled || !ethUp) return;
+    unsigned long started = millis();
+    if (mirrorSuspended) {
+        if (started - mirrorSuspendedMs < MIRROR_RETRY_MS) return;
+        mirrorSuspended = false;                     // probe once
+        mirrorSlowCount = MIRROR_SLOW_LIMIT - 1;     // one slow probe re-suspends
+    }
+    udpSend.beginPacket(mirrorIp, UDP_TARGET_PORT);
+    udpSend.write((const uint8_t *)msg, len);
+    udpSend.endPacket();
+    if (millis() - started < MIRROR_SLOW_MS) {
+        mirrorSlowCount = 0;
+        return;
+    }
+    if (++mirrorSlowCount >= MIRROR_SLOW_LIMIT) {
+        mirrorSuspended = true;
+        mirrorSuspendedMs = millis();
+        mirrorSlowCount = 0;
+        statMirrorSuspends++;
+        Serial.println(F("mirror suspended - the unicast was stalling the loop"));
     }
 }
 
@@ -423,9 +447,9 @@ static void sendBootMsg() {
 static void sendStats() {
     char payload[96];
     snprintf(payload, sizeof(payload),
-             "stats up=%lu tx=%lu txf=%lu ev=%lu rx=%lu rst=%lu ram=%d",
+             "stats up=%lu tx=%lu txf=%lu ev=%lu rx=%lu rst=%lu ram=%d msus=%lu",
              (unsigned long)uptimeSec, statTxPackets, statTxFailures, statEvents,
-             statRxCommands, statEthResets, freeRam());
+             statRxCommands, statEthResets, freeRam(), statMirrorSuspends);
     sendMsg(payload, 1);
 }
 
@@ -468,8 +492,11 @@ static void printStatus() {
     for (uint8_t i = 0; i < NUM_RELAYS; i++) Serial.print(relayState[i]);
     Serial.println();
     Serial.print(F("mirror="));
-    if (mirrorEnabled) Serial.println(mirrorIp);
-    else Serial.println(F("off"));
+    if (!mirrorEnabled) Serial.println(F("off"));
+    else {
+        Serial.print(mirrorIp);
+        Serial.println(mirrorSuspended ? F(" (SUSPENDED - unreachable)") : F(""));
+    }
 }
 
 static void handleSerialLine(char *line) {

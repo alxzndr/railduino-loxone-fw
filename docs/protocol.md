@@ -85,7 +85,7 @@ seconds instead of persisting until someone next touches the switch.
 |---|---|
 | `rail1 alive 3600` | heartbeat, every 10 s, value is uptime in seconds |
 | `rail1 boot 1.4.0 cause=W ip=192.168.1.101 net=static` | sent once after boot - see reset causes below |
-| `rail1 stats up=60 tx=151 txf=0 ev=0 rx=1 rst=0 ram=7289` | every 60 s |
+| `rail1 stats up=60 tx=151 txf=0 ev=0 rx=1 rst=0 ram=7289 msus=0` | every 60 s |
 
 The reset cause is a single letter: `P` power-on, `E` external (the reset button
 on the board), `C` commanded by an `rst` message, `W` **watchdog**. A `W` means
@@ -98,7 +98,7 @@ piece of SRAM that the C runtime leaves untouched instead.
 
 Stats fields: `up` uptime s, `tx` datagrams sent, `txf` send failures,
 `ev` input events, `rx` commands accepted, `rst` Ethernet re-inits, `ram` free
-bytes.
+bytes, `msus` times the telemetry mirror was suspended for stalling the loop.
 
 ## Loxone -> device
 

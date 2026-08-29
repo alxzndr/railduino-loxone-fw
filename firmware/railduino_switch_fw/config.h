@@ -7,7 +7,7 @@
 // ===========================================================================
 
 #define FW_NAME    "railduino-switch-fw"
-#define FW_VERSION "1.7.0"
+#define FW_VERSION "1.8.0"
 
 // --- Addressing ------------------------------------------------------------
 // DIP 1-3: board address 0-7 (DIP 1 = bit 0), selecting the "railN" prefix,
@@ -84,6 +84,18 @@
 // runtime, and that override is remembered in EEPROM.
 #define COLLECTOR_IP IPAddress(192, 168, 1, 10)
 #define COLLECTOR_ENABLED 0
+
+// Telemetry must never cost switch latency. A W5100 unicast to an address it
+// cannot resolve blocks for its whole retransmission budget - 200 ms x 8
+// retries, measured at about 1.8 s on the bench with the cable out - and still
+// reports success, so send-failure counting never sees it. The main loop scans
+// no inputs for that entire time. A broadcast needs no resolution and is
+// unaffected, and the broadcast is what the controller listens to, so when the
+// unicast mirror turns slow the mirror is what gets dropped. It is retried once
+// every MIRROR_RETRY_MS, so monitoring returns on its own once the path is back.
+#define MIRROR_SLOW_MS 100UL           // a healthy mirror send is well under 1 ms
+#define MIRROR_SLOW_LIMIT 2            // consecutive slow sends before suspending
+#define MIRROR_RETRY_MS 60000UL        // stay suspended this long, then probe once
 
 // --- EEPROM layout ---------------------------------------------------------
 // Deliberately starts at 64. The Ariadne network bootloader - the one realistic
