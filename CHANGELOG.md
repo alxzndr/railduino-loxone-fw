@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+- `tools/flash.sh` finds the module whatever its USB chip is. It looked only for
+  `/dev/cu.usbserial-*`, so a board using an ATmega16U2 (which enumerates as
+  `usbmodem`, or `ttyACM` on Linux) was invisible to it. Two modules from the
+  same installation turned out to differ here. Tooling only - the 1.7.0 firmware
+  binary is unaffected.
+
 ## 1.7.0
 - **Reset causes were never reported.** Every reboot came back as `cause=?`,
   which made the watchdog alert impossible to trigger: the Mega's bootloader

@@ -104,6 +104,11 @@ yourself - it's one command, below.
    sh tools/flash.sh --port /dev/cu.usbserial-XXXX
    ```
 
+   The port name depends on which USB chip your board was built with, not on the
+   Railduino revision: CH340 and FTDI boards appear as `usbserial` on macOS and
+   `ttyUSB0` on Linux, boards using an ATmega16U2 as `usbmodem` and `ttyACM0`.
+   Two modules in the same installation can differ. `flash.sh` tries all four.
+
    Or open the sketch in the Arduino IDE and upload to "Arduino Mega 2560".
    Requires the `Ethernet` library (2.x).
 

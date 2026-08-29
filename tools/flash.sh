@@ -2,7 +2,7 @@
 # Build and flash railduino-switch-fw to a USB-connected Railduino.
 #
 #   ./tools/flash.sh                      auto-detect the serial port
-#   ./tools/flash.sh --port /dev/cu.usbserial-XXXX
+#   ./tools/flash.sh --port /dev/cu.usbserial-XXXX   (or usbmodem / ttyUSB0 / ttyACM0)
 #   ./tools/flash.sh --restore            flash backup/original_firmware.hex back
 #
 # Note: opening the serial port resets the board. Relays drop to OFF and inputs
@@ -27,8 +27,13 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$PORT" ]; then
-    PORT=$(ls /dev/cu.usbserial-* 2>/dev/null | head -1)
-    [ -n "$PORT" ] || { echo "no /dev/cu.usbserial-* found; pass --port" >&2; exit 1; }
+    # Which of these a module shows up as depends on the USB chip it was built
+    # with, not on the Railduino revision: CH340 and FTDI boards enumerate as
+    # usbserial/ttyUSB, ones using an ATmega16U2 as usbmodem/ttyACM. Modules from
+    # the same batch have been seen to differ.
+    PORT=$(ls /dev/cu.usbserial-* /dev/cu.usbmodem* \
+              /dev/ttyUSB* /dev/ttyACM* 2>/dev/null | head -1)
+    [ -n "$PORT" ] || { echo "no USB serial port found; pass --port" >&2; exit 1; }
     echo "port: $PORT (auto-detected)"
 fi
 
