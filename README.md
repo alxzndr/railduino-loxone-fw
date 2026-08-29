@@ -136,11 +136,8 @@ Addresses 0-7 are on the same switches the stock firmware used, so **reflashing 
 module in place needs no switch changes** - it keeps its identity. What you give
 up is addresses 8-15, since DIP 4 now selects static or DHCP.
 
-The switches are read while the module runs, too. Moving one and holding it for
-1.5 s **reboots the module**, which is how the change takes effect - and since
-this hardware has no reset button, that is also how you force a restart: flip a
-switch, let it reboot, flip it back. The module sends `reboot dip=<n>` before
-restarting, so it shows up in monitoring as intentional rather than as a crash.
+The switches are read at boot. After moving one, press the reset button on the
+board and the module comes back with its new address or addressing mode.
 
 ## Protocol
 

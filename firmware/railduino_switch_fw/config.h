@@ -7,7 +7,7 @@
 // ===========================================================================
 
 #define FW_NAME    "railduino-switch-fw"
-#define FW_VERSION "1.6.0"
+#define FW_VERSION "1.7.0"
 
 // --- Addressing ------------------------------------------------------------
 // DIP 1-3: board address 0-7 (DIP 1 = bit 0), selecting the "railN" prefix,
@@ -19,13 +19,8 @@
 // before, so an existing module keeps its identity when reflashed - only
 // addresses 8-15 are given up, and DIP 4 gains a meaning.
 //
-// The switches are also read while running: changing one reboots the module
-// once the new position has been held for DIP_SETTLE_MS, which is how a change
-// takes effect. It doubles as the reset button the hardware doesn't have -
-// flip any switch, let it reboot, flip it back.
-#define DIP_POLL_MS 50
-#define DIP_SETTLE_MS 1500UL
-
+// The switches are read once, at boot. To change a module's address or its
+// addressing mode, move the switch and press the reset button on the board.
 
 // --- Network ---------------------------------------------------------------
 // Static address: device IP = <OCTET1>.<OCTET2>.<OCTET3>.(IP_BASE + address).
@@ -37,7 +32,7 @@
 #define GATEWAY_IP IPAddress(192, 168, 1, 1)
 #define SUBNET_MASK IPAddress(255, 255, 255, 0)
 
-// DHCP (DIP 1 ON). Kept under the 8 s watchdog because the Ethernet chip can be
+// DHCP (DIP 4 ON). Kept under the 8 s watchdog because the Ethernet chip can be
 // re-initialised from the main loop, where the watchdog is already armed. If no
 // lease is obtained the module falls back to its static address rather than
 // sitting there dead - a switch that works on the wrong IP beats one that

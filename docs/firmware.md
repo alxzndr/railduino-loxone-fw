@@ -61,7 +61,15 @@ probe to the gateway's port 80 failed - a healthy network with an HTTPS-only
 router puts that firmware in a permanent reset loop.
 
 An 8-second watchdog covers the case where the firmware itself hangs; the reboot
-then reports `cause=W`, so it shows up in Grafana instead of passing silently.
+then reports `cause=W`, so it shows up in monitoring instead of passing silently.
+Getting that letter out is less obvious than it looks. The AVR records a reset
+cause in `MCUSR`, but the Mega's bootloader reads and clears that register before
+the sketch runs, so a sketch reading it sees nothing - on this hardware a real
+watchdog reset reported no cause at all. Instead the watchdog is armed in
+interrupt-then-reset mode: the interrupt fires one period after the loop stops
+kicking, writes `W` into a variable in `.noinit` (which the C runtime does not
+clear, so it survives the reset), and then resets on a 15 ms timeout rather than
+waiting out a second full period, keeping recovery at about eight seconds.
 
 ### Why there is no scheduled reboot
 
@@ -87,11 +95,8 @@ address and DHCP. Addresses 0-7 therefore land on the same switches the stock
 firmware used, so reflashing a module in place doesn't change its identity;
 only addresses 8-15 are given up. See [protocol.md](protocol.md#addressing).
 
-The switches are polled while running, not just read at boot. A switch held in a
-new position for 1.5 s reboots the module - that is how the change takes effect,
-and it gives the hardware the reset button it lacks. The settle time is there so
-that a finger brushing past a switch, or contact bounce, doesn't restart a module
-carrying live light switches.
+The switches are read once, at boot. After moving one, press the reset button on
+the board and the module comes back with its new address or addressing mode.
 
 DHCP is bounded rather than trusted. `Ethernet.begin()` can block for up to a
 minute by default, which is longer than the watchdog, so the timeout is capped
@@ -127,7 +132,6 @@ Everything tunable is in `config.h`. The values that matter:
 | `IP_OCTET1-3`, `IP_BASE_LAST_OCTET` | 192.168.1.100 | device IP = base + DIP address |
 | `GATEWAY_IP` | 192.168.1.1 | |
 | `DHCP_TIMEOUT_MS` | 5000 | must stay under the 8 s watchdog |
-| `DIP_SETTLE_MS` | 1500 | how long a moved DIP must be held before rebooting |
 
 Network identity is derived from the DIP switches at boot, so one binary serves
 every device - see [protocol.md](protocol.md#addressing).
@@ -184,6 +188,8 @@ live device.
 
 | | |
 |---|---|
+| **1.7.0** | reset cause actually works: the bootloader clears `MCUSR`, so every reboot had been reporting `?` and the watchdog alert could never fire; the reason is now carried across the reset in `.noinit` SRAM. Runtime DIP polling removed - the board has a reset button, so a switch change only needed a manual restart, and a module can no longer restart itself because something brushed a switch |
+| **1.6.0** | EEPROM moved above byte 63, the range the Ariadne network bootloader reserves; keeps a future over-the-air option open at no cost |
 | **1.5.0** | DHCP moved to DIP 4 so addresses 0-7 keep the stock switch positions; DIP switches read at runtime, and a held change reboots the module |
 | **1.4.0** | DIP 1 selects DHCP, DIP 2-4 are the address (0-7); DHCP falls back to the static address and renews its lease; boot message reports the address in use |
 | **1.3.0** | relay states reported as a `relays` bitmap, so Home Assistant shows what the hardware actually did rather than assuming its command worked |

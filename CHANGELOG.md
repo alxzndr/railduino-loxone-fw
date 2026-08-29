@@ -1,6 +1,19 @@
 # Changelog
 
-## 1.6.0 (unreleased)
+## 1.7.0
+- **Reset causes were never reported.** Every reboot came back as `cause=?`,
+  which made the watchdog alert impossible to trigger: the Mega's bootloader
+  reads and clears `MCUSR` before the sketch runs, so the register the firmware
+  was reading always held zero. The reason is now carried across the reset in
+  `.noinit` SRAM, written by a watchdog interrupt that fires one period before
+  the reset. Causes are `P` power-on, `E` external reset, `C` commanded by
+  `rst`, and `W` watchdog. Verified on hardware by provoking all four.
+- Runtime DIP polling removed. The board has a reset button, so a switch change
+  only ever needed a manual restart, and a module can no longer restart itself
+  because something brushed a switch. Move a switch, press reset.
+  The `reboot dip=<n>` message is gone with it.
+
+## 1.6.0 (not released separately; included in 1.7.0)
 - EEPROM storage moved from bytes 0-5 to 64-69. Bytes 0-63 are reserved by the
   Ariadne network bootloader, and its byte 2 is the "image valid" flag: a module
   running Ariadne with an application that writes there would be stranded in the

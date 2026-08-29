@@ -27,6 +27,7 @@
 #include <EthernetUdp.h>
 #include <EEPROM.h>
 #include <avr/wdt.h>
+#include <avr/interrupt.h>
 #include "config.h"
 
 // --- Railduino 1.3 hardware map (identical to stock firmware) --------------
@@ -64,12 +65,6 @@ static bool useDhcp = false;            // DIP 4
 static bool dhcpActive = false;         // DHCP asked for AND a lease obtained
 static unsigned long lastMaintainMs = 0;
 
-// The DIP switches are read while running, not only at boot: a module in a
-// cabinet has no reset button, and a switch change has to take effect somehow.
-static uint8_t dipAtBoot = 0;
-static uint8_t dipCandidate = 0;
-static unsigned long dipCandidateMs = 0;
-static unsigned long lastDipPollMs = 0;
 static EthernetUDP udpSend;
 static EthernetUDP udpRecv;
 static bool ethUp = false;
@@ -90,7 +85,16 @@ static unsigned long lastEthRetryMs = 0;
 static unsigned long lastBlinkMs = 0;
 static unsigned long lastStatsMs = 0;
 static bool bootMsgSent = false;
-static uint8_t resetCause = 0;          // MCUSR captured before clearing
+// Why the module last restarted. MCUSR is useless here: the Mega's bootloader
+// reads and clears it before the sketch ever gets control, so it always reads
+// zero - confirmed on the bench, where a deliberate watchdog reset still
+// reported no cause at all. The reason is therefore carried across the reset in
+// SRAM. Variables in .noinit are left alone by the C runtime, so what was
+// written before a reset is still there after it.
+#define RESET_MAGIC 0xB007u
+static uint16_t resetMagic __attribute__((section(".noinit")));
+static char resetReason __attribute__((section(".noinit")));
+static char resetCause = '?';           // resolved once, at the top of setup()
 
 // Counted rather than derived from millis(), which wraps every 49.7 days - a
 // wrap would otherwise read as a reboot on the uptime graph. Good for 136 years.
@@ -354,6 +358,7 @@ static void handleCommand(char *cmd) {
     if (strcmp(cmd, "rst") == 0) {
         Serial.println(F("reset by command"));
         Serial.flush();
+        resetReason = 'C';              // so the restart isn't reported as a hang
         resetFunc();
     }
     if (strncmp(cmd, "mirror ", 7) == 0) {
@@ -406,25 +411,12 @@ static void processIncoming() {
 // ---------------------------------------------------------------------------
 static int freeRam();
 
-// reset cause as letters: P=power-on E=external B=brownout W=watchdog
-static void resetCauseText(char *out) {
-    uint8_t n = 0;
-    if (resetCause & _BV(PORF)) out[n++] = 'P';
-    if (resetCause & _BV(EXTRF)) out[n++] = 'E';
-    if (resetCause & _BV(BORF)) out[n++] = 'B';
-    if (resetCause & _BV(WDRF)) out[n++] = 'W';
-    if (n == 0) out[n++] = '?';
-    out[n] = '\0';
-}
-
 static void sendBootMsg() {
-    char cause[6];
-    resetCauseText(cause);
     IPAddress ip = Ethernet.localIP();
     char payload[64];
     snprintf(payload, sizeof(payload),
-             "boot " FW_VERSION " cause=%s ip=%u.%u.%u.%u net=%s",
-             cause, ip[0], ip[1], ip[2], ip[3], dhcpActive ? "dhcp" : "static");
+             "boot " FW_VERSION " cause=%c ip=%u.%u.%u.%u net=%s",
+             resetCause, ip[0], ip[1], ip[2], ip[3], dhcpActive ? "dhcp" : "static");
     sendMsg(payload, EVENT_REPEAT);
 }
 
@@ -547,39 +539,40 @@ static uint8_t readDipSwitches() {
     return value;
 }
 
-// Reboot when a switch has been moved and held. Requiring the new position to
-// persist keeps a finger brushing past a switch, or contact bounce, from
-// restarting a module that is carrying live light switches.
-static void checkDipSwitches(unsigned long now) {
-    if (now - lastDipPollMs < DIP_POLL_MS) return;
-    lastDipPollMs = now;
+// Runs one watchdog period after the main loop stops kicking, which only
+// happens if the firmware has hung. Records the reason, then resets on a 15 ms
+// timeout instead of waiting out a second full period - recovery still takes
+// about eight seconds rather than sixteen.
+ISR(WDT_vect) {
+    resetMagic = RESET_MAGIC;
+    resetReason = 'W';
+    wdt_enable(WDTO_15MS);
+    while (true) {}
+}
 
-    uint8_t current = readDipSwitches();
-    if (current == dipAtBoot) {          // moved back before we acted on it
-        dipCandidate = current;
-        return;
-    }
-    if (current != dipCandidate) {       // still settling
-        dipCandidate = current;
-        dipCandidateMs = now;
-        return;
-    }
-    if (now - dipCandidateMs < DIP_SETTLE_MS) return;
-
-    char payload[32];
-    snprintf(payload, sizeof(payload), "reboot dip=%u", (unsigned)current);
-    sendMsg(payload, EVENT_REPEAT);      // so the restart is explained in monitoring
-    Serial.print(F("DIP switches changed to 0x"));
-    Serial.print(current, HEX);
-    Serial.println(F(" - restarting"));
-    Serial.flush();
-    delay(20);                           // let the last bytes leave the UART
-    resetFunc();
+// Interrupt-then-reset mode. A plain wdt_enable() resets the chip without ever
+// running a line of our code, which leaves no way to record that it hung.
+static void wdtEnableRecording() {
+    cli();
+    wdt_reset();
+    WDTCSR |= _BV(WDCE) | _BV(WDE);
+    WDTCSR = _BV(WDIE) | _BV(WDE) | _BV(WDP3) | _BV(WDP0);   // 8 s
+    sei();
 }
 
 // ---------------------------------------------------------------------------
 void setup() {
-    resetCause = MCUSR;
+    // Resolve why we restarted before anything can overwrite the evidence.
+    //   P = power-on: SRAM did not survive, so no reason came across
+    //   W = watchdog   C = commanded by "rst"   E = external, i.e. reset button
+    if (resetMagic == RESET_MAGIC) {
+        resetCause = (resetReason == 'W' || resetReason == 'C') ? resetReason : 'E';
+    } else {
+        resetCause = 'P';
+    }
+    resetMagic = RESET_MAGIC;
+    resetReason = 'E';
+
     MCUSR = 0;
     wdt_disable();
     loadMirror();
@@ -615,10 +608,9 @@ void setup() {
     for (uint8_t i = 0; i < 4; i++) {
         pinMode(dipSwitchPins[i], INPUT);
     }
-    dipAtBoot = readDipSwitches();
-    dipCandidate = dipAtBoot;
-    boardAddress = dipAtBoot & 0x07;                     // DIP 1-3 = address 0-7
-    useDhcp = (dipAtBoot & 0x08) != 0;                   // DIP 4 ON = DHCP
+    const uint8_t dip = readDipSwitches();               // read once, at boot
+    boardAddress = dip & 0x07;                           // DIP 1-3 = address 0-7
+    useDhcp = (dip & 0x08) != 0;                         // DIP 4 ON = DHCP
     snprintf(railPrefix, sizeof(railPrefix), "rail%u", (unsigned)boardAddress);
     railPrefixLen = (uint8_t)strlen(railPrefix);
     mac[5] = 0xED + boardAddress;
@@ -642,7 +634,7 @@ void setup() {
     lastEthRetryMs = bootMs;
     lastSecMs = bootMs;
 
-    wdt_enable(WDTO_8S);
+    wdtEnableRecording();
 }
 
 void loop() {
@@ -675,7 +667,6 @@ void loop() {
     }
     processIncoming();
     pollSerial();
-    checkDipSwitches(now);
     blinkLed(now);
 
     // Renewing the lease matters: without it another device can be handed our

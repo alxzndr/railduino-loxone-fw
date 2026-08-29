@@ -46,11 +46,8 @@ Addresses 0-7 sit on the same physical switches as in the stock firmware, so a
 module keeps its identity when reflashed - nothing to change in the cabinet. What
 is given up is addresses 8-15, since DIP 4 now selects the addressing mode.
 
-The switches are also read **while the module runs**: moving one and holding it
-for 1.5 s reboots the module, which is how the change takes effect. That doubles
-as the reset button this hardware doesn't have - flip any switch, let it reboot,
-flip it back. Each reboot announces itself with a `reboot dip=<n>` message, so a
-restart is never unexplained in monitoring.
+The switches are read at boot only. After moving one, press the reset button on
+the board so the module picks up its new identity.
 
 With **DIP 4 ON** the module asks for a DHCP lease instead, renews it while
 running, and reports the address it got in its `boot` message and as an entity
@@ -90,9 +87,14 @@ seconds instead of persisting until someone next touches the switch.
 | `rail1 boot 1.4.0 cause=W ip=192.168.1.101 net=static` | sent once after boot - see reset causes below |
 | `rail1 stats up=60 tx=151 txf=0 ev=0 rx=1 rst=0 ram=7289` | every 60 s |
 
-Reset causes are the AVR's own flags, one letter each, concatenated:
-`P` power-on, `E` external/reset pin, `B` brownout, `W` **watchdog**. A `W` means
+The reset cause is a single letter: `P` power-on, `E` external (the reset button
+on the board), `C` commanded by an `rst` message, `W` **watchdog**. A `W` means
 the firmware hung and the watchdog rebooted it - the one you want alerts on.
+
+The AVR has a hardware register for this, `MCUSR`, and the firmware does not use
+it: the Mega's bootloader reads and clears it before the sketch gets control, so
+it always reads back as zero. The reason is carried across the reset in a small
+piece of SRAM that the C runtime leaves untouched instead.
 
 Stats fields: `up` uptime s, `tx` datagrams sent, `txf` send failures,
 `ev` input events, `rx` commands accepted, `rst` Ethernet re-inits, `ram` free
